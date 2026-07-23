@@ -1,0 +1,106 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+      - name: Install deps
+        run: sudo apt-get update && sudo apt-get install -y libreadline-dev flex bison zlib1g-dev
+      - name: Install pgrx
+        run: cargo install cargo-pgrx --version 0.12.9
+      - name: Init pgrx PG16
+        run: cargo pgrx init --pg16 download
+      - name: Build release
+        run: cargo pgrx package --release --pg16
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbitaldb-linux-x86_64
+          path: target/release/orbitaldb-pg16/usr/lib/postgresql/16/lib/orbitaldb.so
+
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+      - name: Install pgrx
+        run: cargo install cargo-pgrx --version 0.12.9
+      - name: Init pgrx PG16
+        run: cargo pgrx init --pg16 download
+      - name: Build release
+        run: cargo pgrx package --release --pg16
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbitaldb-macos-arm64
+          path: target/release/orbitaldb-pg16/usr/lib/postgresql/16/lib/orbitaldb.dylib
+
+  build-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: stable
+      - name: Install pgrx
+        run: cargo install cargo-pgrx --version 0.12.9
+      - name: Init pgrx PG16
+        run: cargo pgrx init --pg16 download
+      - name: Build release
+        run: cargo pgrx package --release --pg16
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orbitaldb-windows-x86_64
+          path: target/release/orbitaldb-pg16/lib/orbitaldb.dll
+
+  create-release:
+    needs: [build-linux, build-macos, build-windows]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            orbitaldb-linux-x86_64/orbitaldb.so
+            orbitaldb-macos-arm64/orbitaldb.dylib
+            orbitaldb-windows-x86_64/orbitaldb.dll
+          body: |
+            ## OrbitalDB ${{ github.ref_name }}
+
+            Оптико-геометрическая СУБД для PostgreSQL 16.
+
+            ### Установка
+
+            **Linux:**
+            ```bash
+            sudo cp orbitaldb.so /usr/lib/postgresql/16/lib/
+            ```
+
+            **macOS (ARM64):**
+            ```bash
+            sudo cp orbitaldb.dylib ~/.pgrx/16.14/pgrx-install/lib/postgresql/
+            ```
+
+            **Windows:**
+            ```powershell
+            copy orbitaldb.dll "C:\Program Files\PostgreSQL\16\lib\"
+            ```
+
+            Затем в psql: `CREATE EXTENSION orbitaldb;`
