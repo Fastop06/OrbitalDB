@@ -1,0 +1,5 @@
+comment = 'orbitaldb: optical-geometric graph database'
+default_version = '1.0'
+module_pathname = '$libdir/orbitaldb'
+relocatable = false
+superuser = true
