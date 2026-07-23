@@ -13,19 +13,23 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
-      - name: Install deps
-        run: sudo apt-get update && sudo apt-get install -y libreadline-dev flex bison zlib1g-dev
+      - name: Install PostgreSQL 16
+        run: |
+          sudo sh -c 'echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/postgresql.gpg
+          sudo apt-get update
+          sudo apt-get install -y libreadline-dev postgresql-16 postgresql-server-dev-16
       - name: Install pgrx
         run: cargo install cargo-pgrx --version 0.12.9
-      - name: Init pgrx PG16
-        run: cargo pgrx init --pg16 download
+      - name: Init pgrx
+        run: cargo pgrx init --pg16=/usr/lib/postgresql/16
       - name: Build release
-        run: cargo pgrx package --release --pg16
-      - name: Upload artifact
+        run: cargo build --release
+      - name: Upload .so
         uses: actions/upload-artifact@v4
         with:
           name: orbitaldb-linux-x86_64
-          path: target/release/orbitaldb-pg16/usr/lib/postgresql/16/lib/orbitaldb.so
+          path: target/release/liborbitaldb.so
 
   build-macos:
     runs-on: macos-14
@@ -34,17 +38,21 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
+      - name: Install PostgreSQL 16
+        run: |
+          brew update
+          brew install postgresql@16
       - name: Install pgrx
         run: cargo install cargo-pgrx --version 0.12.9
-      - name: Init pgrx PG16
-        run: cargo pgrx init --pg16 download
+      - name: Init pgrx
+        run: cargo pgrx init --pg16=$(brew --prefix postgresql@16)
       - name: Build release
-        run: cargo pgrx package --release --pg16
-      - name: Upload artifact
+        run: cargo build --release
+      - name: Upload .dylib
         uses: actions/upload-artifact@v4
         with:
           name: orbitaldb-macos-arm64
-          path: target/release/orbitaldb-pg16/usr/lib/postgresql/16/lib/orbitaldb.dylib
+          path: target/release/liborbitaldb.dylib
 
   build-windows:
     runs-on: windows-2022
@@ -53,17 +61,23 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
+      - name: Install PostgreSQL 16
+        shell: pwsh
+        run: |
+          choco install postgresql16 --params='/Password:postgres' --limit-output --no-progress -y
       - name: Install pgrx
         run: cargo install cargo-pgrx --version 0.12.9
-      - name: Init pgrx PG16
-        run: cargo pgrx init --pg16 download
+      - name: Init pgrx
+        shell: pwsh
+        run: |
+          cargo pgrx init --pg16="C:\Program Files\PostgreSQL\16"
       - name: Build release
-        run: cargo pgrx package --release --pg16
-      - name: Upload artifact
+        run: cargo build --release
+      - name: Upload .dll
         uses: actions/upload-artifact@v4
         with:
           name: orbitaldb-windows-x86_64
-          path: target/release/orbitaldb-pg16/lib/orbitaldb.dll
+          path: target/release/orbitaldb.dll
 
   create-release:
     needs: [build-linux, build-macos, build-windows]
@@ -78,8 +92,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            orbitaldb-linux-x86_64/orbitaldb.so
-            orbitaldb-macos-arm64/orbitaldb.dylib
+            orbitaldb-linux-x86_64/liborbitaldb.so
+            orbitaldb-macos-arm64/liborbitaldb.dylib
             orbitaldb-windows-x86_64/orbitaldb.dll
           body: |
             ## OrbitalDB ${{ github.ref_name }}
@@ -90,12 +104,12 @@ jobs:
 
             **Linux:**
             ```bash
-            sudo cp orbitaldb.so /usr/lib/postgresql/16/lib/
+            sudo cp liborbitaldb.so /usr/lib/postgresql/16/lib/
             ```
 
             **macOS (ARM64):**
             ```bash
-            sudo cp orbitaldb.dylib ~/.pgrx/16.14/pgrx-install/lib/postgresql/
+            sudo cp liborbitaldb.dylib ~/.pgrx/16.14/pgrx-install/lib/
             ```
 
             **Windows:**
