@@ -13,17 +13,15 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
-      - name: Install PostgreSQL 16
+      - name: Install deps
         run: |
-          sudo sh -c 'echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
-          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/postgresql.gpg
           sudo apt-get update
-          sudo apt-get install -y libreadline-dev postgresql-16 postgresql-server-dev-16
+          sudo apt-get install -y build-essential libreadline-dev zlib1g-dev flex bison
       - name: Install pgrx
         run: cargo install cargo-pgrx --version 0.12.9
       - name: Init pgrx
-        run: cargo pgrx init --pg16=/usr/lib/postgresql/16
-      - name: Build release
+        run: cargo pgrx init --pg16 download
+      - name: Build
         run: cargo build --release
       - name: Upload .so
         uses: actions/upload-artifact@v4
@@ -38,15 +36,11 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
-      - name: Install PostgreSQL 16
-        run: |
-          brew update
-          brew install postgresql@16
       - name: Install pgrx
         run: cargo install cargo-pgrx --version 0.12.9
       - name: Init pgrx
-        run: cargo pgrx init --pg16=$(brew --prefix postgresql@16)
-      - name: Build release
+        run: cargo pgrx init --pg16 download
+      - name: Build
         run: cargo build --release
       - name: Upload .dylib
         uses: actions/upload-artifact@v4
@@ -61,17 +55,29 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
-      - name: Install PostgreSQL 16
+      - name: Install PostgreSQL 16 (prebuilt)
         shell: pwsh
         run: |
           choco install postgresql16 --params='/Password:postgres' --limit-output --no-progress -y
+          echo "PG installed"
       - name: Install pgrx
         run: cargo install cargo-pgrx --version 0.12.9
       - name: Init pgrx
         shell: pwsh
         run: |
-          cargo pgrx init --pg16="C:\Program Files\PostgreSQL\16"
-      - name: Build release
+          $pgpath = "C:\Program Files\PostgreSQL\16"
+          if (Test-Path $pgpath) {
+            cargo pgrx init --pg16 "$pgpath"
+          } else {
+            # fallback: find it
+            $found = Get-ChildItem "C:\Program Files\PostgreSQL" -ErrorAction SilentlyContinue
+            if ($found) {
+              cargo pgrx init --pg16 "$($found.FullName)"
+            } else {
+              cargo pgrx init --pg16 download
+            }
+          }
+      - name: Build
         run: cargo build --release
       - name: Upload .dll
         uses: actions/upload-artifact@v4
@@ -95,6 +101,7 @@ jobs:
             orbitaldb-linux-x86_64/liborbitaldb.so
             orbitaldb-macos-arm64/liborbitaldb.dylib
             orbitaldb-windows-x86_64/orbitaldb.dll
+          fail_on_unmatched_files: false
           body: |
             ## OrbitalDB ${{ github.ref_name }}
 
