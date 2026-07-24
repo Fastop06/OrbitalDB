@@ -8,26 +8,19 @@ on:
 jobs:
   build-linux:
     runs-on: ubuntu-22.04
+    container: pgxn/pgxn-tools
     steps:
+      - run: pg-start 16
       - uses: actions/checkout@v4
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          toolchain: stable
-      - name: Install deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential libreadline-dev zlib1g-dev flex bison
-      - name: Install pgrx
-        run: cargo install cargo-pgrx --version 0.12.9
-      - name: Init pgrx
-        run: cargo pgrx init --pg16 download
-      - name: Build
-        run: cargo build --release
-      - name: Upload .so
-        uses: actions/upload-artifact@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Build .so
+        run: pgrx-build-test
+      - name: Find .so
+        run: find target -name "*.so" -type f -exec cp {} /tmp/orbitaldb.so \; && ls -la /tmp/orbitaldb.so
+      - uses: actions/upload-artifact@v4
         with:
           name: orbitaldb-linux-x86_64
-          path: target/release/liborbitaldb.so
+          path: /tmp/orbitaldb.so
 
   build-macos:
     runs-on: macos-14
@@ -36,14 +29,17 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
+      - name: Install PostgreSQL 16
+        run: |
+          brew update
+          brew install postgresql@16
       - name: Install pgrx
         run: cargo install cargo-pgrx --version 0.12.9
       - name: Init pgrx
-        run: cargo pgrx init --pg16 download
-      - name: Build
+        run: cargo pgrx init --pg16 $(brew --prefix postgresql@16)/bin/pg_config
+      - name: Build release
         run: cargo build --release
-      - name: Upload .dylib
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: orbitaldb-macos-arm64
           path: target/release/liborbitaldb.dylib
@@ -55,32 +51,21 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           toolchain: stable
-      - name: Install PostgreSQL 16 (prebuilt)
+      - name: Install PostgreSQL 16
         shell: pwsh
         run: |
           choco install postgresql16 --params='/Password:postgres' --limit-output --no-progress -y
-          echo "PG installed"
       - name: Install pgrx
         run: cargo install cargo-pgrx --version 0.12.9
       - name: Init pgrx
         shell: pwsh
         run: |
-          $pgpath = "C:\Program Files\PostgreSQL\16"
-          if (Test-Path $pgpath) {
-            cargo pgrx init --pg16 "$pgpath"
-          } else {
-            # fallback: find it
-            $found = Get-ChildItem "C:\Program Files\PostgreSQL" -ErrorAction SilentlyContinue
-            if ($found) {
-              cargo pgrx init --pg16 "$($found.FullName)"
-            } else {
-              cargo pgrx init --pg16 download
-            }
-          }
-      - name: Build
+          $pg = Get-ChildItem "C:\Program Files\PostgreSQL\16\bin\pg_config.exe" -ErrorAction SilentlyContinue
+          if ($pg) { cargo pgrx init --pg16 "$($pg.FullName)" }
+          else { echo "PG not found at C:\Program Files\PostgreSQL\16" }
+      - name: Build release
         run: cargo build --release
-      - name: Upload .dll
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: orbitaldb-windows-x86_64
           path: target/release/orbitaldb.dll
@@ -92,36 +77,36 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
+      - run: find . -type f \( -name "*.so" -o -name "*.dylib" -o -name "*.dll" \) -ls
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            orbitaldb-linux-x86_64/liborbitaldb.so
-            orbitaldb-macos-arm64/liborbitaldb.dylib
-            orbitaldb-windows-x86_64/orbitaldb.dll
+            orbitaldb-linux-x86_64/*.so
+            orbitaldb-macos-arm64/*.dylib
+            orbitaldb-windows-x86_64/*.dll
           fail_on_unmatched_files: false
           body: |
             ## OrbitalDB ${{ github.ref_name }}
 
-            Оптико-геометрическая СУБД для PostgreSQL 16.
+            **Сборка:** `cargo pgrx package` PG16
 
             ### Установка
 
             **Linux:**
             ```bash
-            sudo cp liborbitaldb.so /usr/lib/postgresql/16/lib/
+            sudo cp *.so /usr/lib/postgresql/16/lib/
             ```
 
             **macOS (ARM64):**
             ```bash
-            sudo cp liborbitaldb.dylib ~/.pgrx/16.14/pgrx-install/lib/
+            sudo cp *.dylib ~/.pgrx/16.14/pgrx-install/lib/
             ```
 
             **Windows:**
             ```powershell
-            copy orbitaldb.dll "C:\Program Files\PostgreSQL\16\lib\"
+            copy *.dll "C:\Program Files\PostgreSQL\16\lib\"
             ```
 
             Затем в psql: `CREATE EXTENSION orbitaldb;`
